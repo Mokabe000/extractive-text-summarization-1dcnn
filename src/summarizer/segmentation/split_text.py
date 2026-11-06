@@ -242,7 +242,7 @@ def segment_spans(text: str) -> List[Tuple[int, int]]:
         spans.append((start, n))
     return spans
 
-
+#====== methode a appeler
 def segment_sentences(text: str) -> List[str]:
     """Phrases dans l'ordre ; "".join(...) redonne exactement le texte."""
     return [text[a:b] for a, b in segment_spans(text)]
