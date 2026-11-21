@@ -5,7 +5,8 @@ Lancer :  pytest test_encode.py -s      ou      python test_encode.py
 import time
 import numpy as np
 
-from src.summarizer.features.encoder import tokenize, build_vocab, encode, decode, PAD_INDEX
+from src.summarizer.features.encoder import build_vocab, encode, decode, PAD_INDEX
+from src.summarizer.preprocessing.tokenizer import tokenize
 from src.summarizer.segmentation.split_text import segment_sentences  # adapter si besoin
 
 PARAGRAPHE = (
