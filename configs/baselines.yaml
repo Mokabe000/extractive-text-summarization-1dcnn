@@ -1,0 +1,14 @@
+# Configuration pour les baselines (T25)
+# Lead-3
+lead_k: 3
+
+# TextRank / PageRank
+pagerank:
+  damping: 0.85
+  tol: 1e-8
+  max_iter: 100
+
+# TF-IDF
+tfidf:
+  min_df: 1
+  smooth_idf: true
