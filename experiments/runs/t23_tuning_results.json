@@ -1,0 +1,121 @@
+{
+  "best_config": {
+    "lr": 0.001,
+    "num_filters": 16,
+    "dropout": 0.2,
+    "pos_weight": 1.0,
+    "batch_size": 4
+  },
+  "best_val_rouge1": 0.56,
+  "default_val_rouge1": 0.56,
+  "results_table": [
+    {
+      "trial": 1,
+      "is_default": true,
+      "lr": 0.001,
+      "num_filters": 16,
+      "dropout": 0.2,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.56
+    },
+    {
+      "trial": 2,
+      "is_default": false,
+      "lr": 0.003,
+      "num_filters": 16,
+      "dropout": 0.2,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.4
+    },
+    {
+      "trial": 3,
+      "is_default": false,
+      "lr": 0.0005,
+      "num_filters": 16,
+      "dropout": 0.2,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    },
+    {
+      "trial": 4,
+      "is_default": false,
+      "lr": 0.001,
+      "num_filters": 32,
+      "dropout": 0.2,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 4,
+      "stopped_epoch": 7,
+      "val_rouge1": 0.56
+    },
+    {
+      "trial": 5,
+      "is_default": false,
+      "lr": 0.001,
+      "num_filters": 16,
+      "dropout": 0.1,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    },
+    {
+      "trial": 6,
+      "is_default": false,
+      "lr": 0.001,
+      "num_filters": 16,
+      "dropout": 0.3,
+      "pos_weight": 1.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    },
+    {
+      "trial": 7,
+      "is_default": false,
+      "lr": 0.001,
+      "num_filters": 16,
+      "dropout": 0.2,
+      "pos_weight": 2.0,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    },
+    {
+      "trial": 8,
+      "is_default": false,
+      "lr": 0.001,
+      "num_filters": 16,
+      "dropout": 0.2,
+      "pos_weight": 1.0,
+      "batch_size": 2,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    },
+    {
+      "trial": 9,
+      "is_default": false,
+      "lr": 0.002,
+      "num_filters": 32,
+      "dropout": 0.2,
+      "pos_weight": 1.5,
+      "batch_size": 4,
+      "best_epoch": 1,
+      "stopped_epoch": 4,
+      "val_rouge1": 0.48
+    }
+  ]
+}
