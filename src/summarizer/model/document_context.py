@@ -195,3 +195,127 @@ class DocumentContextEncoder:
         params.append((self.proj_W, self.dproj_W))
         params.append((self.proj_b, self.dproj_b))
         return params
+
+class PositionalDocumentContext:
+    """Encodeur de contexte documentaire (T19 - conforme carte Trello).
+
+    Prend la séquence des vecteurs de phrases (S, D), calcule la position normalisée
+    entre 0 (première phrase) et 1 (dernière phrase réelle), applique une Conv1D
+    centrée de largeur 3 (voisine précédente, courante, suivante) suivie de ReLU,
+    et concatène [vecteur de phrase ; contexte ; position] -> forme (S, D + K + 1).
+    """
+
+    def __init__(self, input_dim=300, num_filters=100, seed=0):
+        rng = np.random.default_rng(seed)
+        self.input_dim = input_dim
+        self.num_filters = num_filters
+        self.kernel_size = 3
+
+        # Filtres Conv1D de largeur 3 : (3, input_dim, num_filters)
+        self.W = rng.normal(
+            0.0, np.sqrt(2.0 / (3 * input_dim)),
+            (3, input_dim, num_filters)
+        )
+        self.b = np.zeros(num_filters, dtype=np.float64)
+
+        self.dW = np.zeros_like(self.W)
+        self.db = np.zeros_like(self.b)
+        self._cache = None
+
+    @staticmethod
+    def compute_normalized_positions(S, mask):
+        """Calcule la position normalisée dans [0, 1] : 0 pour la 1ère phrase, 1 pour la dernière réelle."""
+        pos = np.zeros((S, 1), dtype=np.float64)
+        valid_indices = np.where(mask)[0]
+        n_valid = len(valid_indices)
+        if n_valid > 1:
+            for rank, idx in enumerate(valid_indices):
+                pos[idx, 0] = rank / (n_valid - 1)
+        return pos
+
+    def forward(self, X, mask=None):
+        """
+        Args:
+            X: (S, D) vecteurs de phrases
+            mask: (S,) booléen (True = vraie phrase, False = remplissage)
+        Returns:
+            out: (S, D + K + 1) concaténation [vecteur_phrase ; contexte ; position]
+        """
+        X = np.asarray(X, dtype=np.float64)
+        assert X.ndim == 2 and X.shape[1] == self.input_dim
+        S, D = X.shape
+
+        if mask is None:
+            mask = np.ones(S, dtype=bool)
+        else:
+            mask = np.asarray(mask, dtype=bool)
+            assert mask.shape == (S,)
+
+        # Annuler explicitement les phrases de remplissage pour qu'elles n'influencent pas leurs voisines
+        X_clean = np.where(mask[:, None], X, 0.0)
+
+        # Position normalisée [0, 1]
+        pos = self.compute_normalized_positions(S, mask)
+
+        # Padding centré de largeur 3 : 1 à gauche (précédente), 1 à droite (suivante)
+        X_pad = np.pad(X_clean, ((1, 1), (0, 0)), mode="constant")
+
+        # Convolution 1D centrée : Z[t] = b + sum_{i=0..2} X_pad[t+i] @ W[i]
+        Z = self.b + sum(X_pad[i:i + S] @ self.W[i] for i in range(3))
+
+        # ReLU + masquage des positions de remplissage
+        context = np.where(mask[:, None], np.maximum(Z, 0.0), 0.0)
+
+        # Concaténation finale : [vecteur de phrase ; contexte ; position]
+        out = np.concatenate([X_clean, context, pos], axis=1)
+
+        self._cache = {
+            "X_clean": X_clean,
+            "X_pad": X_pad,
+            "mask": mask,
+            "Z": Z,
+            "S": S,
+            "D": D,
+        }
+        return out
+
+    def backward(self, dout):
+        """
+        Rétropropagation sur [vecteur de phrase ; contexte ; position].
+        Args:
+            dout: (S, D + K + 1)
+        Returns:
+            dict avec clés 'dX', 'dW', 'db'
+        """
+        c = self._cache
+        if c is None:
+            raise RuntimeError("forward() doit être appelé avant backward()")
+
+        S, D, K = c["S"], c["D"], self.num_filters
+        mask = c["mask"]
+        X_pad = c["X_pad"]
+        Z = c["Z"]
+
+        assert dout.shape == (S, D + K + 1)
+
+        # Découpage du gradient amont selon la concaténation [X ; context ; pos]
+        dX_direct = dout[:, :D]
+        d_context = dout[:, D:D + K]
+
+        # Gradient à travers ReLU + masque
+        gate = (Z > 0.0) & mask[:, None]
+        dZ = d_context * gate  # (S, K)
+
+        # Gradients des filtres W (3, D, K) et du biais b (K,)
+        self.db = dZ.sum(axis=0)
+        self.dW = np.zeros_like(self.W)
+        dX_pad = np.zeros((S + 2, D), dtype=np.float64)
+
+        for i in range(3):
+            self.dW[i] = X_pad[i:i + S].T @ dZ
+            dX_pad[i:i + S] += dZ @ self.W[i].T
+
+        dX_conv = dX_pad[1:1 + S]
+        dX = np.where(mask[:, None], dX_direct + dX_conv, 0.0)
+
+        return {"dX": dX, "dW": self.dW.copy(), "db": self.db.copy()}
