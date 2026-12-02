@@ -154,3 +154,100 @@ if __name__ == "__main__":
     test_masked_gradient_zero()
     print("OK test_masked_gradient_zero")
     print("\nAll tests passed!")
+
+# --- TESTS SPÉCIFIQUES CARTE TRELLO T19 (PositionalDocumentContext) ---
+import torch
+import torch.nn as nn
+from src.summarizer.model.document_context import PositionalDocumentContext
+
+
+def test_t19_shape_and_positions():
+    """Critère 1 : dimension (S, D + K + 1) et position 0 pour 1ère, 1 pour dernière réelle."""
+    enc = PositionalDocumentContext(input_dim=300, num_filters=100, seed=42)
+    X = np.random.default_rng(0).normal(size=(6, 300)).astype(np.float64)
+    # 4 vraies phrases + 2 phrases de remplissage
+    mask = np.array([True, True, True, True, False, False])
+
+    out = enc.forward(X, mask=mask)
+    assert out.shape == (6, 401), f"Attendu (6, 401), obtenu {out.shape}"
+
+    # Vérifier la colonne position (dernière colonne)
+    positions = out[:, -1]
+    assert np.isclose(positions[0], 0.0), f"Position 0 attendue, obtenu {positions[0]}"
+    assert np.isclose(positions[3], 1.0), f"Position 1 attendue sur dernière réelle, obtenu {positions[3]}"
+    assert np.allclose(positions[:4], [0.0, 1/3, 2/3, 1.0])
+
+
+def test_t19_padding_does_not_affect_real_sentences():
+    """Critère 2 : les phrases de remplissage n'influencent pas le score des vraies phrases."""
+    enc = PositionalDocumentContext(input_dim=16, num_filters=8, seed=7)
+    X1 = np.random.default_rng(1).normal(size=(5, 16)).astype(np.float64)
+    mask = np.array([True, True, True, False, False])
+
+    out1 = enc.forward(X1, mask=mask)
+
+    X2 = X1.copy()
+    X2[3:] = 999.0  # Valeurs extrêmes dans le padding
+    out2 = enc.forward(X2, mask=mask)
+
+    assert np.allclose(out1[:3], out2[:3]), "Le padding a influencé les vraies phrases !"
+
+
+def test_t19_compare_with_pytorch():
+    """Checklist : comparaison à la bibliothèque de référence (torch.nn.Conv1d + ReLU)."""
+    enc = PositionalDocumentContext(input_dim=8, num_filters=4, seed=12)
+    X = np.random.default_rng(3).normal(size=(5, 8)).astype(np.float64)
+    out_np = enc.forward(X)  # Sans masque : toutes les phrases sont valides
+
+    conv_pt = nn.Conv1d(in_channels=8, out_channels=4, kernel_size=3, padding=1, dtype=torch.float64)
+    with torch.no_grad():
+        conv_pt.weight.copy_(torch.tensor(enc.W.transpose(2, 1, 0)))
+        conv_pt.bias.copy_(torch.tensor(enc.b))
+
+    X_pt = torch.tensor(X.T).unsqueeze(0)  # (1, 8, 5)
+    ctx_pt = torch.relu(conv_pt(X_pt)).squeeze(0).detach().numpy().T  # (5, 4)
+
+    assert np.allclose(out_np[:, 8:12], ctx_pt, atol=1e-6), "Écart trop grand vs PyTorch"
+
+
+def test_t19_numerical_gradient():
+    """Critère 3 : gradient numérique correct sur la convolution entre phrases."""
+    enc = PositionalDocumentContext(input_dim=6, num_filters=3, seed=5)
+    X = np.random.default_rng(4).normal(size=(5, 6)).astype(np.float64)
+    mask = np.array([True, True, True, True, False])
+    R = np.random.default_rng(5).normal(size=(5, 10)).astype(np.float64)
+
+    def loss():
+        return float(np.sum(enc.forward(X, mask=mask) * R))
+
+    enc.forward(X, mask=mask)
+    grads = enc.backward(R)
+
+    eps = 1e-6
+    max_rel_err = 0.0
+    for P, G in [(X, grads["dX"]), (enc.W, grads["dW"]), (enc.b, grads["db"])]:
+        for idx in np.ndindex(P.shape):
+            old = P[idx]
+            P[idx] = old + eps
+            lp = loss()
+            P[idx] = old - eps
+            lm = loss()
+            P[idx] = old
+            num = (lp - lm) / (2 * eps)
+            if abs(G[idx]) > 1e-8:
+                rel_err = abs(num - G[idx]) / abs(G[idx])
+                max_rel_err = max(max_rel_err, rel_err)
+
+    assert max_rel_err < 1e-5, f"Erreur relative gradient numérique trop élevée : {max_rel_err}"
+
+
+if __name__ == "__main__":
+    test_t19_shape_and_positions()
+    print("OK test_t19_shape_and_positions")
+    test_t19_padding_does_not_affect_real_sentences()
+    print("OK test_t19_padding_does_not_affect_real_sentences")
+    test_t19_compare_with_pytorch()
+    print("OK test_t19_compare_with_pytorch")
+    test_t19_numerical_gradient()
+    print("OK test_t19_numerical_gradient")
+    print("\nTous les tests T19 sont valides !")
