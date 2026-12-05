@@ -1,157 +1,102 @@
+"""
+T18 - Encodeur de phrase de type Kim (2014), NumPy uniquement.
+
+Assemble : embedding -> 3 Conv1D (largeurs 1, 2, 3 ; 100 filtres chacune)
+        -> ReLU (T16) -> max-over-time (T16) -> concaténation (3 x 100 = 300).
+
+Traitement par document
+-----------------------
+Embedding, convolution et ReLU travaillent sur le tenseur (S, T, F) du document
+entier. Le max-over-time (T16, couche par phrase) est appelé phrase par phrase
+avec une instance par phrase. Pour l'appelant, un document = un seul forward(X).
+
+Remplissage
+-----------
+Une fenêtre qui recouvre un token de padding est invalide et passée en masque
+au pooling de T16 : elle n'est jamais choisie comme maximum. Si une phrase n'a
+aucune fenêtre valide pour une largeur, le pooling n'est pas appelé (T16 rendrait
+-1e9) et le vecteur vaut 0 pour cette largeur.
+
+Interface
+---------
+forward(X, mask=None) : X (S, L) d'indices -> (S, 300).
+backward(dout)        : dout (S, 300) -> {"emb", "W"[fs], "b"[fs]}.
+
+Tests : tests/test_kim_encoder.py
+Références : Kim (2014) https://arxiv.org/abs/1408.5882
+             Zhang & Wallace (2015) https://arxiv.org/abs/1510.03820
+"""
+
 import numpy as np
+from pooling import ReLUScratch, MaxOverTimePoolingScratch   # T16
 
 
 class KimSentenceEncoder:
-    """Encodeur de phrase type Kim (2014) : Embedding -> Conv1D (largeurs 1,2,3) -> ReLU -> max-over-time -> concat.
-
-    Interface:
-        forward(X, mask=None) -> (S, num_filters * len(filter_sizes))
-        backward(dout) -> dict avec clés "emb", "W"[fs], "b"[fs]
-    """
-
     def __init__(self, vocab_size, embedding_dim=100, num_filters=100,
                  filter_sizes=(1, 2, 3), pad_id=0, seed=0):
         rng = np.random.default_rng(seed)
-        self.vocab_size = vocab_size
-        self.D = embedding_dim
-        self.F = num_filters
+        self.D, self.F = embedding_dim, num_filters
         self.filter_sizes = tuple(filter_sizes)
         self.pad_id = pad_id
-
-        # Embeddings
-        self.emb = rng.normal(0.0, 0.1, (vocab_size, embedding_dim))
-        self.emb[pad_id] = 0.0
-
-        # Filtres convolutifs par largeur
-        self.W = {
-            fs: rng.normal(0.0, np.sqrt(2.0 / (fs * embedding_dim)),
-                           (fs, embedding_dim, num_filters))
-            for fs in self.filter_sizes
-        }
+        self.emb = rng.normal(0, 0.1, (vocab_size, embedding_dim))
+        self.W = {fs: rng.normal(0, np.sqrt(2.0 / (fs * embedding_dim)),
+                                 (fs, embedding_dim, num_filters))
+                  for fs in self.filter_sizes}                      # init He
         self.b = {fs: np.zeros(num_filters) for fs in self.filter_sizes}
-
-        # Gradients
-        self.demb = np.zeros_like(self.emb)
-        self.dW = {fs: np.zeros_like(self.W[fs]) for fs in self.filter_sizes}
-        self.db = {fs: np.zeros_like(self.b[fs]) for fs in self.filter_sizes}
-
-        self._cache = None
+        self.relu = {fs: ReLUScratch() for fs in self.filter_sizes}  # T16
 
     def forward(self, X, mask=None):
-        """
-        X : (S, L) indices de mots (int32)
-        mask : (S, L) bool, True = vrai token, False = padding
-        Retourne : (S, D_out) où D_out = num_filters * len(filter_sizes)
-        """
-        X = np.asarray(X, dtype=np.int32)
+        X = np.asarray(X)
         if X.ndim == 1:
-            X = X[None, :]  # (1, L)
-
-        S, L = X.shape
-
+            X = X[None]
         if mask is None:
-            mask = (X != self.pad_id)
-        mask = np.asarray(mask, dtype=bool)
-
-        # Embedding lookup
-        E = self.emb[X]  # (S, L, D)
-        self._cache = {"X": X, "E": E, "mask": mask, "layers": {}}
-
+            mask = X != self.pad_id
+        S, L = X.shape
+        E = self.emb[X]                                              # (S, L, D)
+        self.cache = {"X": X, "E": E, "T": {}, "valid": {}, "pools": {}}
         outs = []
         for fs in self.filter_sizes:
             T = L - fs + 1
-            if T <= 0:
-                # Phrase plus courte que le filtre -> sortie nulle
-                outs.append(np.zeros((S, self.F), dtype=np.float64))
-                self._cache["layers"][fs] = None
+            self.cache["T"][fs] = T
+            if T <= 0:                                               # phrase plus courte que le filtre
+                outs.append(np.zeros((S, self.F)))
                 continue
-
-            # Convolution : somme sur k=0..fs-1 de E[:, k:k+T] @ W[fs][k]
-            # Z shape: (S, T, F)
+            # convolution 1D sur tout le document : (S, T, F)
             Z = self.b[fs] + sum(E[:, k:k+T] @ self.W[fs][k] for k in range(fs))
-
-            # Fenêtre valide = aucun padding dedans
             valid = np.logical_and.reduce([mask[:, k:k+T] for k in range(fs)])  # (S, T)
-
-            # ReLU + masquage des fenêtres invalides
-            A = np.where(valid[..., None], np.maximum(Z, 0.0), 0.0)
-
-            # Max-over-time pooling
-            idx = A.argmax(axis=1)  # (S, F)
-            out = np.take_along_axis(A, idx[:, None, :], axis=1)[:, 0, :]  # (S, F)
+            A = self.relu[fs].forward(Z)                             # T16 : ReLU, un seul appel
+            pools = [MaxOverTimePoolingScratch() for _ in range(S)]  # T16 : une instance par phrase
+            out = np.zeros((S, self.F))
+            for s in range(S):
+                if valid[s].any():
+                    out[s] = pools[s].forward(A[s], mask=valid[s][:, None])
+            self.cache["valid"][fs], self.cache["pools"][fs] = valid, pools
             outs.append(out)
-
-            self._cache["layers"][fs] = (Z, valid, idx, T)
-
-        return np.concatenate(outs, axis=1)  # (S, D_out)
+        return np.concatenate(outs, axis=1)                          # (S, 300)
 
     def backward(self, dout):
-        """
-        dout : (S, D_out) gradient de la perte par rapport à la sortie
-        Retourne : dict gradients (pour compatibilité) et remplit self.demb, self.dW, self.db
-        """
-        c = self._cache
-        if c is None:
-            raise RuntimeError("forward() doit être appelé avant backward()")
-
-        X = c["X"]
-        E = c["E"]
-        mask = c["mask"]
-        S, L, D = E.shape
-
-        # Initialiser gradients
-        self.demb = np.zeros_like(self.emb)
+        E, X = self.cache["E"], self.cache["X"]
+        S = E.shape[0]
         dE = np.zeros_like(E)
-        grads_W = {}
-        grads_b = {}
-
-        s_ix, f_ix = np.meshgrid(np.arange(S), np.arange(self.F), indexing="ij")
-
+        grads = {"W": {}, "b": {}}
         for j, fs in enumerate(self.filter_sizes):
-            self.dW[fs] = np.zeros_like(self.W[fs])
-            self.db[fs] = np.zeros(self.F)
-            grads_W[fs] = np.zeros_like(self.W[fs])
-            grads_b[fs] = np.zeros(self.F)
-
-            layer = c["layers"][fs]
-            if layer is None:
+            grads["W"][fs] = np.zeros_like(self.W[fs])
+            grads["b"][fs] = np.zeros(self.F)
+            T = self.cache["T"][fs]
+            if T <= 0:
                 continue
-
-            Z, valid, idx, T = layer
-            d = dout[:, j * self.F:(j + 1) * self.F]  # (S, F)
-
-            # Gradient à travers max-over-time + ReLU + masque
-            gate = (Z[s_ix, idx, f_ix] > 0) & valid[s_ix, idx]
-            dZ = np.zeros_like(Z)
-            dZ[s_ix, idx, f_ix] = d * gate
-
-            # Biais
-            self.db[fs] = dZ.sum(axis=(0, 1))
-            grads_b[fs] = self.db[fs].copy()
-
-            # Filtres et dE
+            valid, pools = self.cache["valid"][fs], self.cache["pools"][fs]
+            d = dout[:, j*self.F:(j+1)*self.F]                       # (S, F)
+            dpool = np.zeros((S, T, self.F))
+            for s in range(S):
+                if valid[s].any():
+                    dpool[s] = pools[s].backward(d[s])               # T16 : backward pooling
+            dZ = self.relu[fs].backward(dpool)                       # T16 : backward ReLU
+            grads["b"][fs] = dZ.sum(axis=(0, 1))
             for k in range(fs):
-                # dW[fs][k] : (D, F) = sum_{s,t} E[s, t+k] * dZ[s, t]
-                # Einsum: std, stf -> df
-                self.dW[fs][k] = np.einsum("std,stf->df", E[:, k:k+T], dZ)
-                grads_W[fs][k] = self.dW[fs][k].copy()
-
-                # dE[:, k:k+T] += dZ @ W[fs][k].T
+                grads["W"][fs][k] = np.einsum("std,stf->df", E[:, k:k+T], dZ)
                 dE[:, k:k+T] += dZ @ self.W[fs][k].T
-
-        # Gradient des embeddings
-        np.add.at(self.demb, X, dE)
-        self.demb[self.pad_id] = 0.0
-
-        return {"emb": self.demb, "W": grads_W, "b": grads_b}
-
-    def params(self):
-        """Retourne liste de tuples (param, grad) pour l'optimiseur."""
-        params = [(self.emb, self.demb)]
-        for fs in self.filter_sizes:
-            params.append((self.W[fs], self.dW[fs]))
-            params.append((self.b[fs], self.db[fs]))
-        return params
-
-    def reset_pad(self):
-        self.emb[self.pad_id] = 0.0
+        dEmb = np.zeros_like(self.emb)
+        np.add.at(dEmb, X, dE)
+        grads["emb"] = dEmb
+        return grads
