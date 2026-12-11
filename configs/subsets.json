@@ -1,0 +1,13 @@
+{
+  "seed": 13,
+  "official_sizes": {
+    "train": 287113,
+    "validation": 13368,
+    "test": 11490
+  },
+  "sizes": {
+    "train": 20000,
+    "validation": 2000,
+    "test": 2000
+  }
+}
