@@ -1,0 +1,23 @@
+{
+  "vocab_size": 46,
+  "max_sentences": 30,
+  "max_words_per_sentence": 50,
+  "embedding_dim": 64,
+  "sentence_filters": 32,
+  "sentence_filter_sizes": [
+    1,
+    2,
+    3
+  ],
+  "context_filters": 32,
+  "context_filter_sizes": [
+    2,
+    3,
+    4
+  ],
+  "context_output_dim": 96,
+  "dense_hidden": 64,
+  "dropout_rate": 0.0,
+  "pad_id": 0,
+  "seed": 42
+}
