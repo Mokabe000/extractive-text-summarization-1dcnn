@@ -28,7 +28,7 @@ Références : Kim (2014) https://arxiv.org/abs/1408.5882
 """
 
 import numpy as np
-from pooling import ReLUScratch, MaxOverTimePoolingScratch   # T16
+from .pooling import ReLUScratch, MaxOverTimePoolingScratch   # T16
 
 
 class KimSentenceEncoder:
@@ -44,6 +44,15 @@ class KimSentenceEncoder:
                   for fs in self.filter_sizes}                      # init He
         self.b = {fs: np.zeros(num_filters) for fs in self.filter_sizes}
         self.relu = {fs: ReLUScratch() for fs in self.filter_sizes}  # T16
+
+        # Gradients (initialises à zéro ; remplis par backward())
+        self.demb = np.zeros_like(self.emb)
+        self.dW = {fs: np.zeros_like(self.W[fs]) for fs in self.filter_sizes}
+        self.db = {fs: np.zeros_like(self.b[fs]) for fs in self.filter_sizes}
+
+    def reset_pad(self):
+        """Remet la ligne de padding de l'embedding à zéro."""
+        self.emb[self.pad_id] = 0.0
 
     def forward(self, X, mask=None):
         X = np.asarray(X)
@@ -99,4 +108,18 @@ class KimSentenceEncoder:
         dEmb = np.zeros_like(self.emb)
         np.add.at(dEmb, X, dE)
         grads["emb"] = dEmb
+
+        # Stocker les gradients pour l'optimiseur (T21)
+        self.demb = dEmb
+        self.dW = {fs: grads["W"][fs] for fs in self.filter_sizes}
+        self.db = {fs: grads["b"][fs] for fs in self.filter_sizes}
+
         return grads
+
+    def params(self):
+        """Retourne la liste de tuples (parametre, gradient) pour l'optimiseur."""
+        params = [(self.emb, self.demb)]
+        for fs in self.filter_sizes:
+            params.append((self.W[fs], self.dW[fs]))
+            params.append((self.b[fs], self.db[fs]))
+        return params

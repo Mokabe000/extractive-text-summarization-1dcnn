@@ -2,16 +2,12 @@
 T09 - Encodage des documents en tableaux d'entiers (S, L) + masque de phrase.
 NumPy uniquement pour le calcul. Aucun test ici : voir test_encode.py.
 """
-import re
 import numpy as np
+
+from summarizer.preprocessing.tokenizer import tokenize
 
 PAD_INDEX = 0   # <PAD>
 UNK_INDEX = 1   # <UNK>
-
-
-def tokenize(sentence: str) -> list:
-    """Texte -> liste de mots en minuscules (même tokenisation que T04)."""
-    return re.findall(r"\w+", sentence.lower())
 
 
 def build_vocab(tokenized_docs) -> dict:
