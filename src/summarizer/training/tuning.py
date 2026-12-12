@@ -9,7 +9,6 @@ Implémentation from scratch (NumPy) :
 import itertools
 import numpy as np
 from src.summarizer.model.summarizer_cnn import SummarizerCNN
-from src.summarizer.model.losses import bce_loss_and_grad
 from src.summarizer.optim.adam import Adam
 from src.summarizer.evaluation.rouge import rouge_n
 
@@ -113,8 +112,7 @@ def train_with_early_stopping(
             xb, yb, mb = X_train[idx], y_train[idx], mask_train[idx]
 
             preds = model.forward(xb, mask=mb, training=True)
-            loss, grad_scores = bce_loss_and_grad(preds, yb, pos_weight=pos_weight, mask=mb)
-            model.backward(grad_scores)
+            loss = model.backward(yb, mask=mb)
 
             params_and_grads = model.params()
             params = [p for p, _ in params_and_grads]

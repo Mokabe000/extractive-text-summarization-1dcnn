@@ -256,6 +256,18 @@ class SummarizerCNN:
         """Active/désactive le mode entraînement (pour dropout)."""
         self.dropout.training = training
 
+    def predict_scores(self, matrix, mask=None):
+        """Retourne les scores de probabilité par phrase pour une matrice d'indices.
+
+        Args:
+            matrix: indices de mots, forme (S, L) ou (B, S, L).
+            mask: masque de phrases, forme (S,) ou (B, S).
+
+        Returns:
+            scores: probabilités par phrase, forme (S,) ou (B, S), valeurs dans [0, 1].
+        """
+        return self.forward(matrix, mask=mask, training=False)
+
     def reset_pad(self):
         """Remet les embeddings de padding à zéro."""
         self.sentence_encoder.reset_pad()
