@@ -224,3 +224,19 @@ Les tests du **pipeline de bout en bout** sur quelques documents d'exemple : on 
 4. L'illustrer dans `notebooks/`
 5. Enregistrer les résultats dans `experiments/`
 6. Rédiger l'analyse dans `docs/report/`
+
+## Lancement de l'interface utilisateur (T30)
+
+L'interface Streamlit permet de résumer un texte interactivement :
+
+```bash
+streamlit run scripts/streamlit_app.py
+```
+
+Fonctionnalités :
+- Zone de saisie de texte brut
+- Bouton « Résumer »
+- Curseur pour choisir le nombre de phrases (k = 1 à 5)
+- Phrases retenues surlignées dans le texte d'origine
+- Exemple prêt à l'emploi pour la soutenance
+- Sauvegarde/chargement du modèle (T27) depuis la barre latérale
