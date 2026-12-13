@@ -11,7 +11,36 @@ Il inclut la mesure de proportion des phrases positives et la comparaison avec l
 import os
 import json
 import numpy as np
-from rouge_score import rouge_scorer
+from summarizer.evaluation.rouge import rouge_scores
+
+
+class OurRougeScorer:
+    """Adaptateur pour utiliser notre ROUGE from scratch avec l'oracle glouton (T12).
+
+    Expose la même interface que rouge_scorer.RougeScorer :
+        scorer.score(reference, candidate) -> objet avec .rouge1.fmeasure et .rouge2.fmeasure
+    """
+
+    def score(self, reference: str, candidate: str):
+        """Calcule ROUGE-1 et ROUGE-2 entre référence et candidate.
+
+        Retourne un objet dynamique avec les attributs :
+            rouge1.fmeasure, rouge2.fmeasure
+        """
+        scores = rouge_scores(candidate, reference)
+
+        class _FMeasure:
+            def __init__(self, value: float):
+                self.fmeasure = value
+
+        return type(
+            "RougeResult",
+            (),
+            {
+                "rouge1": _FMeasure(scores["rouge1"]["f1"]),
+                "rouge2": _FMeasure(scores["rouge2"]["f1"]),
+            },
+        )()
 
 def calculer_score_rouge_moyen(scorer, texte_candidat, texte_reference):
     """
@@ -28,8 +57,8 @@ def calculer_score_rouge_moyen(scorer, texte_candidat, texte_reference):
     if not texte_candidat.strip():
         return 0.0
     scores = scorer.score(texte_reference, texte_candidat)
-    r1 = scores['rouge1'].fmeasure
-    r2 = scores['rouge2'].fmeasure
+    r1 = scores.rouge1.fmeasure
+    r2 = scores.rouge2.fmeasure
     return (r1 + r2) / 2.0
 
 def calculer_lead3(phrases_doc, texte_reference, scorer):
@@ -159,5 +188,5 @@ if __name__ == "__main__":
         }
     ]
     
-    scorer_global = rouge_scorer.RougeScorer(['rouge1', 'rouge2'], use_stemmer=True)
+    scorer_global = OurRougeScorer()
     generer_rapport_metriques(corpus_simule, scorer_global)
