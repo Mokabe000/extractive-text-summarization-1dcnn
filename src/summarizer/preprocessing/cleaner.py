@@ -1,7 +1,7 @@
 import re
 
 _RE_DATELINE = re.compile(
-    r"^\s*(?:[A-Z][A-Za-z .,'’-]{0,40}\s)?\(CNN\)\s*[-–—]+\s*(?=\S|$)",
+    r"^\s*(?:[A-Z][A-Za-z .,'’-]{0,40}\s)?\(CNN\)\s*[-–—]*\s*(?=\S|$)",
     re.IGNORECASE,
 )
 _RE_BYLINE = re.compile(r"^\s*By\s+[^\n,.]{1,60},\s*CNN\s*[-–—.:]*\s*", re.IGNORECASE)
